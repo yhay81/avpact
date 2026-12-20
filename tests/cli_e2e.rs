@@ -4,6 +4,51 @@ use std::process::Command;
 use serde_json::{Value, json};
 
 #[test]
+fn cli_prints_document_schemas_and_shell_completions_without_a_backend() {
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_avpact"))
+            .args(args)
+            // These commands should work even on a machine with no media tools.
+            .env("PATH", "")
+            .output()
+            .unwrap_or_else(|error| panic!("run avpact {args:?}: {error}"));
+        assert!(
+            output.status.success(),
+            "avpact {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output.stdout
+    };
+
+    for document in [
+        "recipe",
+        "plan",
+        "inspection",
+        "progress",
+        "verification",
+        "receipt",
+        "error",
+        "capability",
+    ] {
+        let stdout = run(&["schema", "--document", document, "--format", "json"]);
+        let schema: Value = serde_json::from_slice(&stdout)
+            .unwrap_or_else(|error| panic!("parse {document} schema: {error}"));
+        assert_eq!(
+            schema["$schema"], "https://json-schema.org/draft/2020-12/schema",
+            "{document} schema"
+        );
+    }
+
+    for shell in ["bash", "elvish", "fish", "power-shell", "zsh"] {
+        let script = run(&["completions", shell]);
+        assert!(
+            !script.trim_ascii().is_empty(),
+            "empty {shell} completion script"
+        );
+    }
+}
+
+#[test]
 fn cli_reports_backend_capabilities() {
     if !is_available("ffmpeg") || !is_available("ffprobe") {
         eprintln!("skipping capability test: ffmpeg or ffprobe is unavailable");
